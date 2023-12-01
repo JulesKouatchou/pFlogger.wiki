@@ -8,17 +8,18 @@ The messages may not be organized enough to contain critical information
 developers and users need to understand the behavior of their applications.
 The typical problems we may encounter are:
 
-- Important messages obscured by fountain of routine messages
+- Important messages obscured by fountain of routine messages.
 - Performance
-    - User adds a print statement in an inner loop or across all processes
+    - User adds a print statement in an inner loop or across all processes.
 - Anonymity – important message of unknown origin
     - Which process
     - Which software component
+    - Which line in a file
 - Loss of productivity
-    - Recompile to activate low-level debug diagnostics
+    - Recompile to activate low-level debug diagnostics.
 
 In HPC software running on multi-core platforms, we need to have
-a framework that facilitate the creation of text-base messages
+a framework that facilitates the creation of text-base messages
 providing useful information on the behavior of the software so as 
 to help users to debug and track down errors systematically.
 The framework needs to be able to:
@@ -48,32 +49,33 @@ They can then reduce debugging time, improve code quality, and increase the visi
 The Python [`logging` module](https://docs.python.org/3/howto/logging.html)
  provides a flexible framework for
 producing log messages from Python applications.
-It provides a way for applications to configure different log handlers and a way of routing log messages to these handlers. 
-It is used to monitor applications by for tracking and recording events that occur, 
+It provides a way for applications to configure different log handlers and 
+a way of routing log messages to these handlers. 
+It is used to monitor applications by tracking and recording events that occur, 
 such as errors, warnings, or other important information.
 The produced log messages can be formatted to meet different requirements,
-customized with timestamps, 
-sent to different destinations (terminal, files), 
+customized with timestamps, sent to different destinations (terminal, files), 
 and filtered based on their severity.
 This monitoring helps diagnose issues, understand runtime behavior, 
 and analyze user interactions, offering insights into design decisions.
-It can help developers easily identify areas where their code needs to be improved or better optimised. 
+It can help developers easily identify areas where their code needs 
+to be improved or better optimised. 
 This leads to faster development cycles, fewer bugs and higher-quality code.  
 
 The main components of the `logging` module are:
 
-- __Loggers__: expose an interface that an application can use to log messages at run time. They also determine which log messages to act upon based upon severity (the default filtering facility).
-- __Handlers__: send the logs created by loggers to their destination. Popular handlers include:
-    - `FileHandler`: For sending log messages to a file
-    - `StreamHandler`: For sending log messages to an output stream like stdout
-    - `MemoryHandler`: For sending messages to a buffer in memory, which is flushed whenever specific criteria are met.`
-    - `HTTPHandler`: For sending log messages with HTTP
+- __Loggers__: Expose an interface that an application can use to log messages at run time. They also determine which log messages to act upon based upon severity (the default filtering facility).
+- __Handlers__: Send the logs created by loggers to their destination. Popular handlers include:
+    - `FileHandler`: For sending log messages to a file.
+    - `StreamHandler`: For sending log messages to an output stream like stdout.
+    - `MemoryHandler`: For sending messages to a buffer in memory, which is flushed whenever specific criteria are met.
+    - `HTTPHandler`: For sending log messages with HTTP.
     - `SysLogHandler`: For sending messages to a Unix syslog daemon, possibly on a remote machine.
-- __Filters__: provide a mechanism to determine which logs are recorded. They are used to perform more advanced filtering than level filtering.
-- __Formatters__: determine the output formatting of log messages. They are used by the Python logging handlers to enhance the information available through LogRecord attributes.
+- __Filters__: Provide a mechanism to determine which logs are recorded. They are used to perform more advanced filtering than level filtering.
+- __Formatters__: Determine the output formatting of log messages. They are used by the Python logging handlers to enhance the information available through `LogRecord` attributes.
 
-To start with Python `logging` in an existing workflow, 
-1. First, create a logger object using the `basicConfig()`` method from the `logging`` module. 
+To start with Python `logging` in an existing workflow: 
+1. First, create a logger object using the `basicConfig()` method from the `logging` module. 
 2. Then, set up handlers for each type of log message to be captured (e.g., debug messages or errors). 
 3.  Finally, add filters and formatters as needed to customize how logs are displayed or stored.  
 
@@ -133,10 +135,62 @@ using a function call (`logger = logging.getLogger()`) at the top of the file we
 
 ## Understanding pFlogger
 
+### The Configuration File
+
+Users can create a YAML-like configuration file that will be used by their applications
+to determine the message formats and the types of messages to record. 
+The file has the following sections:
+
+- `locks:`: 
+- `formatters:`
+- `handlers:`
+- `roots`: 
+- `loggers`: 
+
+In addition to the above, we also need to have the setting:
+
+```
+schema_version: 1
+```
+
+A sample configuration file is:
+```
+schema_version: 1
+
+formatters:
+   basic:
+      class: Formatter
+      format:'%(name)a~: %(levelName)a~: %(message)a'
+   column:
+      class: Formatter
+      format: '(%(i)i3.3,%(j)i3.3): %(levelName)’
+
+handlers:
+   console:
+      class: streamhandler
+      formatter: basic
+      unit: OUTPUT_UNIT
+      level: WARNING
+
+   warnings:
+      class: FileHandler
+      filename: warnings.log
+      level: WARNING
+      formatter: basic
+
+root:
+   handlers: [console,warnings]
+
+loggers:
+   main:
+      level: INFO
+
+```
+
 
 ### Extensions for MPI Use
 
-- __LoggerManager__ – configured with global comm (defaults to MPI_COMM_WORLD)
+- __LoggerManager__ – configured with global comm (defaults to `MPI_COMM_WORLD`)
 - __Logger__ – can be associated with a communicator (defaults to global)
     - root_level: independent threshold for root process
 - __Handler__
