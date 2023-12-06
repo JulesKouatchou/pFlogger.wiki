@@ -165,6 +165,83 @@ time/phase information
 1. Create a custom procedure that accesses model internal state and returns a dictionary of timerelated fields. E.g. _{‘year’: 2000, ’month’: ’May’, ‘phase’: ‘quality control’}_
 2. Set logger global procedure pointer `get_sim_time()` to custom procedure.
 
+### `pFlogger` API
+
+In this section, we describe how to include `pFlogger` calls to record log messages
+in applications.
+
+#### Step 1: Import the module
+Before the declaration section of your application (or the comonent of interest), you first need to import the `pFlogger` module using:
+
+```fortran
+   use pFlogger, only : init_pflogger => initialize
+   use pFlogger, only : logging
+   use pFlogger, only : Logger
+```
+
+In addition to that, you need to include the declaration:
+
+```fortran
+   class (Logger), pointer :: lgr
+```
+
+#### Step 2: Initialization
+`pFlogger` needs to be initialized using the statement:
+
+```fortran
+   call init_pflogger()
+```
+
+You may also want to provide the name of the YAML configuration file that has the
+settings `pFlogger` will use to the log records to be written to the desired destination(s).
+
+```fortran
+   call logging%load_file('all_in_one.cfg')
+```
+
+#### Step 3: Create the logger and  call logger subroutines
+The previous calls are executed at the beginning of the application. 
+Here, we focus on the calls in any module, subroutine or function.
+We first get the logger name:
+
+```fortran
+   lgr => logging%get_logger('my_section_name')
+```
+
+Then, we can now introduce the calls for recording messages:
+
+```fortran
+   call lgr%info('Entering the file: %a', trim(FILENAME))
+   call lgr%info('Begin info at line: %i3.3 in file: %a', __LINE__,__FILE__)
+
+   call lgr%debug('myId= %i %a', mype, trim(Iam))
+   call lgr%debug('Begin debug at line: %i3.3 in file: %a', __LINE__,__FILE__)
+
+   call lgr%warning('Warning: ref_date/time %i %i',ref_date, ref_time)
+   call lgr%warning('Begin warning at line: %i3.3 in file: %a', __LINE__,__FILE__)
+
+   call lgr%error('Begin error at line: %i3.3 in file: %a', __LINE__,__FILE__)
+```
+
+To record arrays, a special treatement is needed to avoid any compilation issue.
+`pFlogger` has a utility function to wrap arrays:
+
+```fortran
+   use pFlogger, only: WrapArray
+   ...
+   call lgr%debug("grid global max= [%3(i0,:,',')~]", WrapArray(counts))
+   call lgr%debug("ims= [%1000(i0,:,',')~]", WrapArray(ims))
+```
+Here, `count` is an array with 3 entries and `ims` is array with an 'unknown' number of entries (it is why we use the number 1000 in the formatting).
+
+
+#### Step 4: Terminate `pFlogger`
+Before the exiting the application, ypu need to include the call:
+
+```fortran
+   call finalize()
+```
+
 ### The Configuration File
 
 Users can create a YAML-like configuration file that will be used by their applications
