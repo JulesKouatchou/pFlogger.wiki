@@ -134,59 +134,10 @@ using a function call (`logger = logging.getLogger()`) at the top of the file we
 
 
 ## Understanding pFlogger
-
-### The Configuration File
-
-Users can create a YAML-like configuration file that will be used by their applications
-to determine the message formats and the types of messages to record. 
-The file has the following sections:
-
-- `locks:`: 
-- `formatters:`
-- `handlers:`
-- `roots`: 
-- `loggers`: 
-
-In addition to the above, we also need to have the setting:
-
-```
-schema_version: 1
-```
-
-A sample configuration file is:
-```
-schema_version: 1
-
-formatters:
-   basic:
-      class: Formatter
-      format:'%(name)a~: %(levelName)a~: %(message)a'
-   column:
-      class: Formatter
-      format: '(%(i)i3.3,%(j)i3.3): %(levelName)’
-
-handlers:
-   console:
-      class: streamhandler
-      formatter: basic
-      unit: OUTPUT_UNIT
-      level: WARNING
-
-   warnings:
-      class: FileHandler
-      filename: warnings.log
-      level: WARNING
-      formatter: basic
-
-root:
-   handlers: [console,warnings]
-
-loggers:
-   main:
-      level: INFO
-
-```
-
+As mentioned in the intrduction, `pFlogger` attempts to implment the 
+features of the Python `logging` module in the context of Fortran HPC applications. 
+The challenge for `pFlogger`  is to still be effective in recording 
+log messages when several processes are used.
 
 ### Extensions for MPI Use
 
@@ -213,6 +164,169 @@ __Simulation time__: Enable annotation of messages with model’s internal repre
 time/phase information
 1. Create a custom procedure that accesses model internal state and returns a dictionary of timerelated fields. E.g. _{‘year’: 2000, ’month’: ’May’, ‘phase’: ‘quality control’}_
 2. Set logger global procedure pointer `get_sim_time()` to custom procedure.
+
+### The Configuration File
+
+Users can create a YAML-like configuration file that will be used by their applications
+to determine the message formats and the types of messages to record. 
+The file has the following main sections:
+
+#### `schema_version`
+This is meant to provide the version of pFlogger that users want to use.
+It serves for backward compatibility. 
+Currently, there is only one versesion and the setting should be:
+
+```
+schema_version: 1
+```
+
+#### `locks`
+It exercises the MPI lock mechanism which permits access to a target by only one process at a time, so that other processes cannot interfere while communication is in progress. 
+In the current version of pFlogger, only the `MPI_COMM_WORLD` communicator can be employed.
+In the future, any user's created communicator can be used here.
+
+```
+locks:
+   mpi:
+      class: MpiLock
+      comm:  MPI_COMM_WORLD
+```
+
+#### `formatters`
+The section allow users to define the layout of the log records that will appear in the various output streams.
+Here are three `formatters` options (`basic`, `mpi`, `column`):
+
+```
+formatters:
+   basic:
+      class: Formatter
+      format:  '%(name)a~: %(level_name)a~: %(message)a'
+   mpi:
+      class: MpiFormatter
+      format:  '%(mpi_rank)i4.4~: %(name)~: %(level_name)a~: %(message)a'
+      comm: MPI_COMM_WORLD
+   column:
+      class: Formatter
+      format: '(%(i)i3.3,%(j)i3.3): %(level_name)'
+```
+ Note here that we need to specify the `pFlogger` formatter class that will be used to implement the desired ouput format.
+
+#### `handlers`
+This section defines the various output streams (standard output, specific files, unique file per process) the logs records will be sent to.
+We need to specify the name of the output stream (as a subsection) and include the settings:
+- `class`: for the `pFlogger` class to be considered for the stream.
+- `formatter`: any of the appropriate formatter denied in the section `formatters`.
+- `unit`: can be the Fortran OUTPUT_UNIT or ERROR_UNIT
+- `level`: the (lowest) logger level to apply to the stream
+- `filename`: name of the file the log records will be written into. We can have a setting where each MPI process has its own log file.
+- `comm`: the MPI communicator to use
+- `lock`: In the context where all the MPI processes write to the same file, it is important to make sure that there is no conflict.
+
+```
+handlers:
+   console:
+      class: streamhandler
+      formatter: basic
+      unit: OUTPUT_UNIT
+      level: DEBUG
+
+   warnings:
+      class:  FileHandler
+      filename: warnings.log
+      lock: mpi
+      level: WARNING
+      formatter: basic
+
+   infos:
+      class:  FileHandler
+      filename: infos.log
+      lock: mpi
+      level: INFO
+      formatter: mpi
+
+   debugs:
+      class:  FileHandler
+      filename: debugs.log
+      lock: mpi
+      level: DEBUG
+      formatter: mpi
+
+   errors:
+      class:  StreamHandler
+      formatter: basic
+      unit: ERROR_UNIT
+      level: ERROR
+
+   mpi_shared:
+      class: FileHandler
+      filename: allPEs.log
+      formatter: mpi
+      comm: MPI_COMM_WORLD
+      lock: mpi
+      rank_keyword: rank
+      level: INFO
+
+   mpi_debug:
+      class: MpiFileHandler
+      formatter: basic
+      filename:  debug_%(rank)i3.3~.log
+      comm: MPI_COMM_WORLD
+      rank_prefix: rank
+      level: INFO
+```
+Note that in the `mpi_debug` sub-section, each process records the log 
+messages in its own file. 
+The logger `level` applies to all the processes. 
+If instead `rootlevel` is instead used, it will be for the root process 
+of the communicator.
+
+#### `root` 
+In this section, we select the logger output streams that will be used 
+based on the settings in the `handlers` section.
+It has the members variables:
+
+- `parallel`
+- `handlers`: the list of the selected output streams
+- `level`: the lowest level that will be consider for all the selected streams in `handlers`
+
+```
+root:
+   parallel: true
+   handlers: [console,warnings,debugs,infos]
+   level: DEBUG
+```
+
+#### `loggers`:
+Here we list all the loggers that are instantiated in the code through the call:
+
+```fortran
+    call logging%get_logger(logger_name)
+```
+In this section, we provide the names of the loggers instantiated in 
+the sections of the code we want to monitor.
+
+```
+loggers:
+
+   MAPL.GENERIC:
+      parallel: false
+      comm: MPI_COMM_WORLD
+      level: INFO
+
+   parallel:
+      parallel: true
+      handlers: [mpi_debug,mpi_shared]
+      lock: mpi
+      propagate: true
+      level: INFO
+```
+
+
+
+
+
+
+
 
 
 ### Example
