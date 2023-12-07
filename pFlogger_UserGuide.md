@@ -134,26 +134,42 @@ using a function call (`logger = logging.getLogger()`) at the top of the file we
 
 
 ## Understanding pFlogger
-As mentioned in the intrduction, `pFlogger` attempts to implment the 
+As mentioned in the introduction, `pFlogger` attempts to implment the 
 features of the Python `logging` module in the context of Fortran HPC applications. 
 The challenge for `pFlogger`  is to still be effective in recording 
 log messages when several processes are used.
+We want to keep the same Python `logging` functionalities:
+
+1. _Logging levels_ with log severities: NOTSET=0, DEBUG=10, INFO=20, WARN=30, ERROR=40, and CRITICAL=50.
+2. _Log Formatter_ to enrich a log message by adding context information to it. It is useful to know when the log is sent, where (file, line number, subroutine, etc.), and additional context such as the process.
+3. _Log Handler_ to write a log in the console (via `StreamHandler`), or in a file (via `FileHandler`). Each log handler has two important fields:
+    - A formatter which adds context information to a log.
+    - A log level that filters out logs whose levels are lower. 
+4. _Logger_ is used to log messages or information we want to see. Loggers have a hierarchy. On top of the hierarchy is the root logger. When a new logger is created, its parent will be set to the root logger. A logger has three main components:
+    - Propagate: Decides whether a log should be propagated to the logger’s parent.
+    - A level: Like the log handler level, the logger level is used to filter out “less important” logs. Except, unlike the log handler, the level is only checked at the “child” logger; once the log is propagated to its parents, the level will not be checked. 
+    - Handlers: The list of handlers that a log will be sent to when it arrives to a logger. A log will be broadcast to all handlers once it passes the logger level check.
+
+### How the Key Features are Implemented
 
 ### Extensions for MPI Use
+To allow `pFlogger` to work with applications using muplitple processes (MPI in this case),
+the following features were added to the tool:
 
 - __LoggerManager__ – configured with global comm (defaults to `MPI_COMM_WORLD`)
 - __Logger__ – can be associated with a communicator (defaults to global)
     - root_level: independent threshold for root process
 - __Handler__
-    - Lock – used to allow multiple processes to share access to a file
-         - MpiLock – uses one-sided MPI communication
-         - FileSystemLock – limited portability, but allows multi-executable sharing
-    - MpiFilter – used to restrict which processes’ messages are reported
+    - Lock: used to allow multiple processes to share access to a file
+         - MpiLock uses one-sided MPI communication
+         - FileSystemLock has limited portability, but allows multi-executable sharing
+    - MpiFilter: used to restrict which processes’ messages are reported
     - MpiFileHandler subclass
-         - Messages from each process are routed to separate file
-- __MpiFormatter__ subclass: knows about rank and #PE’s for annotations
+         - Messages from each process are routed to separate files.
+- __MpiFormatter__ subclass: knows about rank and #PE’s for annotations.
 
-### Advanced Capabilities
+
+Ideally, we also want to implement advanced capabilities such as:
 
 __Subcommunicators__: How to specify in run-time configuration file?
 1. Construct communicators prior to initializing framework
@@ -576,6 +592,7 @@ loggers:
 - [Python Logging HOWTO](https://docs.python.org/3/howto/logging.html)
 - [Python Logging Cookbook](https://docs.python.org/3/howto/logging-cookbook.html#logging-cookbook)
 - Arfan Sharif, [Python Logging Guide: The Basics](https://www.crowdstrike.com/guides/python-logging/), February 3, 2023.
+- Son Nguyen Kim, [Python Logging: An In-Depth Tutorial](https://www.toptal.com/python/in-depth-python-logging)
 - Thomas Clune and Carlos Cruz,
      [`pFlogger: The Parallel Fortran LOgging UTility`](https://ntrs.nasa.gov/api/citations/20170011458/downloads/20170011458.pdf), CodeSE17, Denver, CO.
 - Thomas L. Clune and Carlos A. Cruz,
