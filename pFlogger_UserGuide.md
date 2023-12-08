@@ -25,7 +25,7 @@ to help users to debug and track down errors systematically.
 The framework needs to be able to:
 
 - Route warnings and errors to prominent location
-    - And profiler data and …
+    - And profiler data
 - Suppress low severity (”debugging”) messages
 - Suppress duplicate messages on sibling processes
 - Annotate messages with:
@@ -35,7 +35,8 @@ The framework needs to be able to:
     - Other application-specific metadata
 
 All these features need to be done dynamically at run time
-(without recompiling the application).
+(without recompiling the application), 
+and need to used to log messages that tell a story on the state of the application.
 
 `pFLogger` (__parallel Fortran logger__)
 mimics the Python [`logging` module](https://docs.python.org/3/howto/logging.html)
@@ -64,15 +65,22 @@ This leads to faster development cycles, fewer bugs and higher-quality code.
 
 The main components of the `logging` module are:
 
-- __Loggers__: Expose an interface that an application can use to log messages at run time. They also determine which log messages to act upon based upon severity (the default filtering facility).
-- __Handlers__: Send the logs created by loggers to their destination. Popular handlers include:
+- __Loggers__: Expose an interface that an application can use to log messages at run time. They also determine which log messages to act upon based upon severity (the default filtering facility). Loggers have a hierarchy. On top of the hierarchy is the root logger. When a new logger is created, its parent will be set to the root logger. A logger has three main components:
+    - Propagate: Decides whether a log should be propagated to the logger’s parent.
+    - A level: Like the log handler level, the logger level is used to filter out “less important” logs. Except, unlike the log handler, the level is only checked at the “child” logger; once the log is propagated to its parents, the level will not be checked. 
+    - Handlers: The list of handlers that a log will be sent to when it arrives to a logger. A log will be broadcast to all handlers once it passes the logger level check.
+- __Handlers__: Send the logs created by loggers to their destination. Each log handler has two important fields:
+    - A formatter which adds context information to a log.
+    - A log level that filters out logs whose levels are lower. 
+    
+    Popular handlers include:
     - `FileHandler`: For sending log messages to a file.
     - `StreamHandler`: For sending log messages to an output stream like stdout.
     - `MemoryHandler`: For sending messages to a buffer in memory, which is flushed whenever specific criteria are met.
     - `HTTPHandler`: For sending log messages with HTTP.
     - `SysLogHandler`: For sending messages to a Unix syslog daemon, possibly on a remote machine.
 - __Filters__: Provide a mechanism to determine which logs are recorded. They are used to perform more advanced filtering than level filtering.
-- __Formatters__: Determine the output formatting of log messages. They are used by the Python logging handlers to enhance the information available through `LogRecord` attributes.
+- __Formatters__: Determine the output formatting of log messages. They are used by the Python logging handlers to enhance the information available through `LogRecord` attributes. They are useful to know when the log is sent, where (file, line number, subroutine, etc.), and additional context such as the process.
 
 To start with Python `logging` in an existing workflow: 
 1. First, create a logger object using the `basicConfig()` method from the `logging` module. 
@@ -138,19 +146,39 @@ As mentioned in the introduction, `pFlogger` attempts to implment the
 features of the Python `logging` module in the context of Fortran HPC applications. 
 The challenge for `pFlogger`  is to still be effective in recording 
 log messages when several processes are used.
-We want to keep the same Python `logging` functionalities:
+We want to keep the same Python `logging` functionalities (as presented above):
 
-1. _Logging levels_ with log severities: NOTSET=0, DEBUG=10, INFO=20, WARN=30, ERROR=40, and CRITICAL=50.
-2. _Log Formatter_ to enrich a log message by adding context information to it. It is useful to know when the log is sent, where (file, line number, subroutine, etc.), and additional context such as the process.
-3. _Log Handler_ to write a log in the console (via `StreamHandler`), or in a file (via `FileHandler`). Each log handler has two important fields:
-    - A formatter which adds context information to a log.
-    - A log level that filters out logs whose levels are lower. 
-4. _Logger_ is used to log messages or information we want to see. Loggers have a hierarchy. On top of the hierarchy is the root logger. When a new logger is created, its parent will be set to the root logger. A logger has three main components:
-    - Propagate: Decides whether a log should be propagated to the logger’s parent.
-    - A level: Like the log handler level, the logger level is used to filter out “less important” logs. Except, unlike the log handler, the level is only checked at the “child” logger; once the log is propagated to its parents, the level will not be checked. 
-    - Handlers: The list of handlers that a log will be sent to when it arrives to a logger. A log will be broadcast to all handlers once it passes the logger level check.
+1. _Logging levels_ with log severities.
+2. _Log Formatter_ to enrich a log message by adding context information to it.
+3. _Log Handler_ to write a log in the console or in a file. 
+4. _Logger_ is used to log messages or information we want to see.
+
+`pFlogger` implements those features in Fortran to enrich the development and maintainance of Fortran applications on high performance platforms.
+As in Python, we want `pFlogger` log messages to be 
+_descriptive_ (provide a useful piece of information), 
+_contextual_ (give an overview of the state of the application at a given moment), and
+_reactive_ (allow users to take action if something happened).
 
 ### How the Key Features are Implemented
+The following classes were implemented:
+
+
+- __Logger__ Class
+
+Loggers in `pFlogger` maintain the hierachical rule and all of them inherit from the root logger. 
+Inheritance is defined by "__.__" (dots), like: __mymodule.this.that__
+ is child of __mymodule.this__.
+
+![logger_hierar](https://guicommits.com/content/images/2021/09/logger-inheritance.png)
+
+Image Source: [https://guicommits.com/how-to-log-in-python-like-a-pro/](https://guicommits.com/how-to-log-in-python-like-a-pro/)
+
+- __FileHandler__ Class to write logging events to files.
+
+_ __Formatter__ class
+
+It is used to output the final message and is responsible for converting it 
+to the final string.
 
 ### Extensions for MPI Use
 To allow `pFlogger` to work with applications using muplitple processes (MPI in this case),
@@ -218,11 +246,15 @@ settings `pFlogger` will use to the log records to be written to the desired des
 #### Step 3: Create the logger and  call logger subroutines
 The previous calls are executed at the beginning of the application. 
 Here, we focus on the calls in any module, subroutine or function.
-We first get the logger name:
+We first need to create a logger (required to produce messages) using a  name:
 
 ```fortran
    lgr => logging%get_logger('my_section_name')
 ```
+
+We can create multiple loggers to separate logs for different parts of the application.
+Loggers are organized hierarchically and identified by name, a string identified by the dots. 
+When a logger is created, it is given a name that identifies its location in the logger hierarchy.
 
 Then, we can now introduce the calls for recording messages:
 
@@ -286,7 +318,10 @@ locks:
 ```
 
 #### `formatters`
-The section allow users to define the layout of the log records that will appear in the various output streams.
+The section allow users to define the layout 
+(what each each logger to follow when generating a log) 
+of the logs that will appear in the various output streams.
+It represents a list of formatters that will be used by different handlers to format messages,
 Here are three `formatters` options (`basic`, `mpi`, `column`):
 
 ```
@@ -305,8 +340,9 @@ formatters:
  Note here that we need to specify the `pFlogger` formatter class that will be used to implement the desired ouput format.
 
 #### `handlers`
-This section defines the various output streams (standard output, specific files, unique file per process) the logs records will be sent to.
-We need to specify the name of the output stream (as a subsection) and include the settings:
+This section defines the various output streams (standard output, specific files, unique file per process) the log records will be sent to.
+It provides the settings specifying where the log messages will be saved. 
+We need to provide the name of the output stream (as a subsection) and include the settings:
 - `class`: for the `pFlogger` class to be considered for the stream.
 - `formatter`: any of the appropriate formatter denied in the section `formatters`.
 - `unit`: can be the Fortran OUTPUT_UNIT or ERROR_UNIT
@@ -374,13 +410,14 @@ If instead `rootlevel` is instead used, it will be for the root process
 of the communicator.
 
 #### `root` 
-In this section, we select the logger output streams that will be used 
+It is meant to represent the root logger of the application.
+Here, we select the logger output streams that will be used 
 based on the settings in the `handlers` section.
 It has the members variables:
 
 - `parallel`
-- `handlers`: the list of the selected output streams
-- `level`: the lowest level that will be consider for all the selected streams in `handlers`
+- `handlers`: the list selected handler names defined in the `handlers` section of the configuration file.
+- `level`: name of the lowest level that will be considered for all the selected streams in `handlers`
 
 ```
 root:
@@ -389,14 +426,17 @@ root:
    level: DEBUG
 ```
 
+It is recommended that users only attach each handler to one logger and rely on propagation to apply handlers to the appropriate child loggers. This means that if users have a default logging configuration that they want all of loggers to pick up, they need add it to a parent logger (such as the root logger), rather than applying it to each lower-level logger.
+
 #### `loggers`:
 Here we list all the loggers that are instantiated in the code through the call:
 
 ```fortran
     call logging%get_logger(logger_name)
 ```
-In this section, we provide the names of the loggers instantiated in 
-the sections of the code we want to monitor.
+In this section, we provide the names of the loggers associated with the code sections
+ we want to monitor.
+ Each logger is defined with its own configuration.
 
 ```
 loggers:
@@ -414,11 +454,15 @@ loggers:
       level: INFO
 ```
 
+By default, all created loggers will pass the log events to the handlers of
+the parent logger, in addition to any handlers attached to the created logger. 
+You can deactivate this by setting `propagate: false`. 
+Sometimes when you wonder why you don't see log messages from another module, then this property may be the reason.
 
 
 
 
-
+### Compiling your Application with `pFlogger`
 
 
 
