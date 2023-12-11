@@ -93,7 +93,6 @@ The logging flow can be summarized in the following diagram:
 
 The `logging` module has six logging levels that are of incremental severity: 
 
-
 | Level	   | Numeric Value | Description |
 | --- | --- | --- |
 | __NOTSET__ |	0	| Default level when a new logger is created. Setting the root logger to `NOTSET` logs all messages. For other loggers, `NOTSET` messages are delegated to parent loggers until a level other than `NOTSET` is found. |
@@ -103,6 +102,7 @@ The `logging` module has six logging levels that are of incremental severity:
 | __ERROR__ |	40	| High severity messages generally related to an operation failing that does not cause the program to crash or exit. |
 | __CRITICAL__ |	50	| Highest severity messages; may cause a program to crash or exit. |
 
+Levels are useful because they provide additional information about the runtime's context. 
 
 To use the toool, a user needs to include the line:
 
@@ -163,7 +163,13 @@ _reactive_ (allow users to take action if something happened).
 The following classes were implemented:
 
 
-- __Logger__ Class
+#### `Logger` Class is the medium which logging events are conveyed.
+
+Associated with a logger instance is a set of handlers which dispatch
+logging events to specific destinations, e.g. STDOUT or a file.
+A logger can record messages with various levels of  severity. 
+A looger looks at a message and ignores it if the message level 
+is less severe than its own level (default is INFO).
 
 Loggers in `pFlogger` maintain the hierachical rule and all of them inherit from the root logger. 
 Inheritance is defined by "__.__" (dots), like: __mymodule.this.that__
@@ -173,12 +179,66 @@ Inheritance is defined by "__.__" (dots), like: __mymodule.this.that__
 
 Image Source: [https://guicommits.com/how-to-log-in-python-like-a-pro/](https://guicommits.com/how-to-log-in-python-like-a-pro/)
 
-- __FileHandler__ Class to write logging events to files.
+#### `Handler` Class to determine where log messages will be written.
 
-_ __Formatter__ class
+`Handler` instances are responsible for writing log messages.
+They send logs to the appropriate destination (file, STDOUT). 
+The  `pFlogger` tool exposes four predefined handlers:
 
-It is used to output the final message and is responsible for converting it 
-to the final string.
+It has four main subclasses:
+
+- `StreamHandler` writes logging events to a stream (STDOUT).
+It does not close the stream.
+
+- `FileHandler` writes logging events to an arbitrary file.
+
+- `MpiFileHandler` is similar to the `FileHandler` subclass and allow users
+to log events in a unique file per MPI process.
+
+- `RotatingFileHandler` is used for logging to a set of files. 
+It switches from one file to the next when the current file reaches a certain size.
+By default, the file grows indefinitely. You can specify particular
+values of max_bytes and backup_count to allow the file to 
+rollover at a predetermined size.
+
+#### `LogRecord` Class to represent events geing logged.
+
+`LogRecord` instances are created every time something is logged. 
+They contain all the information pertinent to the event being logged. 
+The  main information passed in is a text message and optional arguments 
+which are combined to create the message field of the record.
+
+
+#### `Formatter` Class to ouput the final message by converting it to the final string.
+
+It specifies the layout of log messages in the final destination.
+By default if you do not specify a custom `Formatter` class, 
+your log records will contain only the text you provided to the corresponding log methods
+
+Formatters need to know how a `LogRecord` is constructed. 
+The Formatter can be initialized with a format string which makes use of
+knowledge of the `LogRecord` attributes.
+The message format string defines the structure of all the messages that will be written.
+The message format string is composed of `LogRecord` attributes, some of which are:
+
+
+```
+ %(name)a            Name of the logger
+ %(short_name)a      Short name of the logger
+ %(level_number)i    Integer severity level of the message. (DEBUG, INFO, ...)
+ %(level_name)a      Text logging level for the message 
+                        ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+ %(asctime)a         Textual time when the LogRecord was created
+ %(message)a         The result of record%get_message(), computed just as
+                        the record is emitted
+ %(line)i            Integer line number of recorded in the record.
+ %(file)a            Text file recorded in the record.
+ %(basename)a        Text basename of file recorded in the record.
+```
+
+The following diagram illustrates the flow of a Fortran program that writes a message into a log output stream.
+
+![fig_flow](fig_pflogger_flow.png)
 
 ### Extensions for MPI Use
 To allow `pFlogger` to work with applications using muplitple processes (MPI in this case),
@@ -468,6 +528,8 @@ Sometimes when you wonder why you don't see log messages from another module, th
 
 ### Example
 
+#### Sample Code
+
 ```fortran
 subroutine sub_A()
    use pflogger
@@ -541,6 +603,8 @@ program main
 
 end program main
 ```
+
+#### Sample Configuration File
 
 ```
 schema_version: 1
@@ -630,6 +694,59 @@ loggers:
    parallel.B:
       level: DEBUG
 ```
+
+#### Log Messages
+
+After running the application with multiple processor, using the above configuration file, we expect the following output streams:
+
+- From __root__:
+   - _warnings.log_: for reporting the WARNING logs (or above). 
+   - _STDOUT_: for reporting the ERROR logs (or above).
+   - Since the __root__ level was set to WARNING, then _warning.log_ file will be produced and the STDOUT will have ERROR logs.
+- From __parallel__:
+   - _allPEs.log_ for recording all the DEBUG logs (or above) from all the MPI processes.
+   - _debug_XXX.log_: (where _XXX_ is the process id) for DEBUG logs (or above) for processor _XXX_.
+   - Since the __parallel__ level was set to DEBUG, all the DEBUG logs (and above) will be written in both sets of files.
+
+Assuming that we are using 4 processors to run the application, we will the produce the files:
+
+```
+STDOUT
+    main.B: ERROR: this procedure is empty as well
+    main.B: ERROR: this procedure is empty as well
+    main.B: ERROR: this procedure is empty as well
+    main.B: ERROR: this procedure is empty as well
+
+warnings.log
+    main.A: WARNING: empty procedure
+    main.A: WARNING: empty procedure
+    main.A: WARNING: empty procedure
+    main.A: WARNING: empty procedure
+    main.B: ERROR: this procedure is empty as well
+    main.B: ERROR: this procedure is empty as well
+    main.B: ERROR: this procedure is empty as well
+    main.B: ERROR: this procedure is empty as well
+
+allPEs.log
+    0003: parallel.B: DEBUG: inside sub_B
+    0000: parallel.B: DEBUG: inside sub_B
+    0001: parallel.B: DEBUG: inside sub_B
+    0002: parallel.B: DEBUG: inside sub_B
+
+debug_000.log
+    parallel.B: DEBUG: inside sub_B
+
+debug_001.log
+    parallel.B: DEBUG: inside sub_B
+
+debug_002.log
+    parallel.B: DEBUG: inside sub_B
+
+debug_003.log
+    parallel.B: DEBUG: inside sub_B
+
+```
+
 
 ## References
 
